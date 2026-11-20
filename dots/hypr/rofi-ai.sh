@@ -11,14 +11,132 @@ FALLBACK_MODEL="opencode-go/deepseek-v4.1-flash"
 TIMEOUT=60
 TAG="rofi-ai"
 
-# --- Notifications ----------------------------------------------------------
+# Live monitor: a floating kitty window pops up only if the run is still going
+# after this many seconds, showing spinner + elapsed time + stage log, then
+# closes itself. 0 = always, -1 = never (notifications only).
+MONITOR_DELAY=3
+MONITOR_CMD="kitty"
+
+SELF=$(readlink -f "$0")
+STATE_DIR=""
+NOTIF_ID=""
+LAST_MSG=""
+CLEANUPS=()
+
+# --- Cleanup ----------------------------------------------------------------
+# One EXIT trap handles temp files, the monitor state dir, and unpinning the
+# notification (a pinned bubble would otherwise stay on screen forever).
+
+cleanup() {
+    local f
+    for f in ${CLEANUPS[@]+"${CLEANUPS[@]}"}; do
+        rm -f "$f"
+    done
+    # release the pinned notification so it expires normally
+    if [ -n "$NOTIF_ID" ] && [ -n "$LAST_MSG" ]; then
+        dunstify -r "$NOTIF_ID" -t 6000 -h "string:x-dunst-stack-tag:$TAG" \
+            "AI Tools" "$LAST_MSG" >/dev/null 2>&1
+    fi
+    [ -n "$STATE_DIR" ] || return 0
+    rm -f "$STATE_DIR/active"
+    if [ -f "$STATE_DIR/monitor" ]; then
+        date +%s > "$STATE_DIR/end"
+        : > "$STATE_DIR/done"
+    else
+        rm -rf "$STATE_DIR"
+    fi
+}
+trap cleanup EXIT
+
+# --- Notifications + run state ----------------------------------------------
+
+# One pinned (never-expiring) bubble per run, replaced in place via dunstify -r
+# so progress no longer vanishes while the model is thinking.
+notif() {  # notif "message" [urgency] [expire_ms]
+    local msg="$1" urg="${2:-normal}" t="${3:-0}" id
+    LAST_MSG="$msg"
+    local args=(-u "$urg" -t "$t" -h "string:x-dunst-stack-tag:$TAG" "AI Tools" "$msg")
+    [ -n "$NOTIF_ID" ] && args=(-r "$NOTIF_ID" "${args[@]}")
+    id=$(dunstify "${args[@]}" 2>/dev/null) || return 0
+    [ -n "$id" ] && NOTIF_ID="$id"
+}
+
+ai_status() {  # current stage → monitor + pinned notification
+    [ -n "$STATE_DIR" ] || return 0
+    printf '%s\n' "$1" >> "$STATE_DIR/log"
+    printf '%s' "$1" > "$STATE_DIR/current"
+}
+
+ai_log() {  # permanent attempt line (does not change the current stage)
+    [ -n "$STATE_DIR" ] || return 0
+    printf '%s\n' "$1" >> "$STATE_DIR/log"
+}
 
 stage() {
-    notify-send -h "string:x-dunst-stack-tag:$TAG" "AI Tools" "$1"
+    ai_status "$1"
+    notif "$1"
 }
 
 fail() {
-    notify-send -u critical -h "string:x-dunst-stack-tag:$TAG" "AI Tools" "$1"
+    ai_status "❌ $1"
+    notif "$1" critical 8000
+}
+
+run_init() {  # run_init "Title" — fresh state dir + (delayed) monitor window
+    STATE_DIR="/tmp/ai-run-$$.$RANDOM"
+    mkdir -p "$STATE_DIR"
+    printf '%s' "$1" > "$STATE_DIR/title"
+    date +%s > "$STATE_DIR/start"
+    : > "$STATE_DIR/log"
+    : > "$STATE_DIR/current"
+    : > "$STATE_DIR/active"
+    NOTIF_ID=""
+    # reap state dirs from runs that died without cleanup
+    find /tmp -maxdepth 1 -name 'ai-run-*' -mmin +60 -exec rm -rf {} + 2>/dev/null
+    [ "$MONITOR_DELAY" -lt 0 ] && return 0
+    (
+        sleep "$MONITOR_DELAY"
+        [ -d "$STATE_DIR" ] && [ -f "$STATE_DIR/active" ] || exit 0
+        : > "$STATE_DIR/monitor"
+        setsid -f "$MONITOR_CMD" --class ai-monitor --title "AI Monitor" \
+            -o initial_window_width=110c -o initial_window_height=20c \
+            -o placement=center -o remember_window_size=no \
+            -e "$SELF" __monitor "$STATE_DIR" >/dev/null 2>&1
+    ) &
+}
+
+# --- Monitor window ---------------------------------------------------------
+# Renders the live dashboard from the state dir; exits + removes it when the
+# parent writes the "done" marker.
+
+monitor() {
+    local dir="$1" start title cur el
+    local frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏) i=0
+    start=$(cat "$dir/start" 2>/dev/null || date +%s)
+    title=$(cat "$dir/title" 2>/dev/null || echo "AI Tools")
+    printf '\e[?1049h\e[?25l'
+    trap 'printf "\e[?25h\e[?1049l"' EXIT
+    while :; do
+        [ -d "$dir" ] || exit 0   # run finished/cleaned up between check and launch
+        el=$(( $(date +%s) - start ))
+        cur=$(cat "$dir/current" 2>/dev/null)
+        printf '\e[H\e[2J'
+        printf '\e[1;36m %s\e[0m\n' "$title"
+        printf '\e[2m ────────────────────────────────────────────────────────────\e[0m\n\n'
+        printf '  \e[1;33m%s\e[0m  %s\n\n' "${frames[i]}" "$cur"
+        printf '\e[2m  elapsed %02d:%02d\e[0m\n\n' $((el / 60)) $((el % 60))
+        printf '\e[2m log\e[0m\n'
+        tail -n 10 "$dir/log" 2>/dev/null | sed 's/^/  /'
+        [ -f "$dir/done" ] && break
+        i=$(((i + 1) % 10))
+        sleep 0.15
+    done
+    el=$(( $(date +%s) - start ))
+    printf '\e[H\e[2J'
+    printf '\e[1;32m ✅ %s\e[0m\n\n\e[2m finished in %02d:%02d — closing…\e[0m\n' \
+        "$(cat "$dir/current" 2>/dev/null)" $((el / 60)) $((el % 60))
+    sleep 1.5
+    rm -rf "$dir"
 }
 
 deliver() {
@@ -26,10 +144,9 @@ deliver() {
     printf '%s' "$text" | wl-copy
     local preview="${text:0:200}"
     [ "${#text}" -gt 200 ] && preview="${preview}…"
-    notify-send -h "string:x-dunst-stack-tag:$TAG" "AI Tools ✅" \
-        "$preview
+    notif "$preview
 
-📋 Copied to clipboard"
+📋 Copied to clipboard" normal 8000
 }
 
 # --- opencode runner --------------------------------------------------------
@@ -53,12 +170,16 @@ Formatting rules (mandatory): all math MUST use markdown LaTeX delimiters — in
     # fallback the same way. A failed call surfaces as empty output (service
     # down) or JSON with no text parts (e.g. 429 free-limit) — both fall
     # through to the next attempt.
-    local out="" answer="" sid m mode
+    local out="" answer="" sid m mode etype
     for m in "$MODEL" "$FALLBACK_MODEL"; do
         if [ "$m" = "$FALLBACK_MODEL" ]; then
+            ai_log "⚡ free limit hit — falling back to paid model"
             stage "⚡ Free quota exhausted — switching to paid model…"
+        else
+            ai_log "· model: $m"
         fi
         for mode in "" "--standalone"; do
+            ai_log "  · attempt: ${mode:-service}"
             if [ -n "$img" ]; then
                 out=$(cd "$HOME" && timeout "$TIMEOUT" \
                     opencode run $mode -m "$m" -f "$img" --format json "$prompt" 2>/dev/null)
@@ -66,7 +187,10 @@ Formatting rules (mandatory): all math MUST use markdown LaTeX delimiters — in
                 out=$(cd "$HOME" && timeout "$TIMEOUT" \
                     opencode run $mode -m "$m" --format json "$prompt" 2>/dev/null)
             fi
-            [ -z "$out" ] && continue
+            if [ -z "$out" ]; then
+                ai_log "  · ✗ no output"
+                continue
+            fi
 
             # Every run creates a one-shot session — extract its ID and delete
             # it right away so these tools leave no traces in storage.
@@ -80,6 +204,8 @@ Formatting rules (mandatory): all math MUST use markdown LaTeX delimiters — in
                 printf '%s' "$answer"
                 return 0
             fi
+            etype=$(printf '%s\n' "$out" | jq -r 'select(.type == "error") | .error.type // empty' 2>/dev/null | head -n 1)
+            ai_log "  · ✗ ${etype:-no answer}"
         done
     done
     return 1
@@ -92,8 +218,9 @@ smart_copy() {
     region=$(slurp) || exit 0
     [ -z "$region" ] && exit 0
 
+    run_init "Smart Copy"
     img="/tmp/ai-ocr-$$.$RANDOM.png"
-    trap "rm -f $img" EXIT
+    CLEANUPS+=("$img")
 
     stage "📸 Capturing…"
     if ! grim -g "$region" "$img"; then
@@ -262,14 +389,14 @@ ask_anything() {
             region=$(slurp) || exit 0
             [ -z "$region" ] && exit 0
             img="/tmp/ai-ctx-$$.$RANDOM.png"
-            trap "rm -f $img" EXIT
+            CLEANUPS+=("$img")
             stage "📸 Capturing…"
             grim -g "$region" "$img" || { fail "Screenshot failed"; exit 1; }
             prompt="Use the attached screenshot as context. Question: $q"
             ;;
         *Image*clipboard*)
             img="/tmp/ai-ctx-$$.$RANDOM.png"
-            trap "rm -f $img" EXIT
+            CLEANUPS+=("$img")
             if ! wl-paste -t image/png > "$img" 2>/dev/null || [ ! -s "$img" ]; then
                 fail "No image in clipboard"
                 exit 1
@@ -290,6 +417,7 @@ Question: $q"
             ;;
     esac
 
+    run_init "Ask Anything"
     stage "🤔 Thinking…"
     local ans
     if [ -n "$img" ]; then
@@ -315,6 +443,7 @@ explain_selection() {
         exit 1
     fi
 
+    run_init "Explain Selection"
     stage "🤔 Explaining…"
     local ans
     if ! ans=$(ask_ai "Explain the following text clearly and concisely. Keep the original language and any code or formatting intact:
@@ -336,6 +465,7 @@ translate_selection() {
         exit 1
     fi
 
+    run_init "Translate Selection"
     stage "🌍 Translating…"
     local ans
     if ! ans=$(ask_ai "Auto-detect the language of the following text and translate it to English. If it is already in English, translate it to Brazilian Portuguese. Output only the translation:
@@ -348,6 +478,13 @@ $sel"); then
     stage "✅ Translation opened in Firefox"
     preview_browser "$ans" "Translate: ${sel:0:200}"
 }
+
+# --- Entry point ------------------------------------------------------------
+# The monitor window re-invokes this script as: rofi-ai.sh __monitor <state-dir>
+
+case "${1-}" in
+    __monitor) monitor "${2}"; exit 0 ;;
+esac
 
 # --- Menu -------------------------------------------------------------------
 

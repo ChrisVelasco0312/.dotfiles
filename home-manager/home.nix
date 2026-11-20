@@ -192,6 +192,16 @@ in
     reaper
     firebase-tools
 
+    # open-webui's `serve` command tries to migrate its data dir into its own
+    # package directory, which lives in the read-only /nix/store. Point DATA_DIR
+    # at a writable location so it skips that step instead of dying with
+    # "OSError: [Errno 30] Read-only file system".
+    (writeShellScriptBin "open-webui" ''
+      export DATA_DIR="''${DATA_DIR:-''${XDG_DATA_HOME:-$HOME/.local/share}/open-webui}"
+      mkdir -p "$DATA_DIR"
+      exec ${open-webui}/bin/open-webui "$@"
+    '')
+
     # === GAMING / VULKAN POST-PROCESSING ===
     vkbasalt
     # === BROWSERS ===

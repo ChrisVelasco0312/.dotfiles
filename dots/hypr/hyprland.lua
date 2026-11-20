@@ -85,6 +85,7 @@ hl.animation({ leaf = "fade", enabled = true, speed = 1, bezier = "default" })
 hl.animation({ leaf = "workspaces", enabled = true, speed = 1, bezier = "default" })
 
 hl.window_rule({ match = { class = "^(rofi)$" }, float = true })
+hl.window_rule({ match = { class = "^(ai-monitor)$" }, float = true })
 hl.window_rule({ match = { class = "^(gamescope)$" }, stay_focused = true })
 hl.window_rule({ match = { class = "^(gamescope)$" }, min_size = { 1, 1 } })
 hl.window_rule({ match = { class = "^(gamescope)$" }, immediate = true })
