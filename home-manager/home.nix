@@ -8,6 +8,12 @@ let
   };
   githubKeyPath = "${config.home.homeDirectory}/.ssh/id_ed25519_personal";
   workKeyPath = "${config.home.homeDirectory}/.ssh/id_ed25519_work";
+
+  # `make home` re-checks the registry, so the package always tracks latest
+  # (nix caches the fetch for `tarball-ttl`, 1h by default).
+  opencodeNpm = builtins.fromJSON (builtins.readFile (builtins.fetchurl {
+    url = "https://registry.npmjs.org/@opencode/cli-linux-x64/latest";
+  }));
 in
 {
 
@@ -15,6 +21,34 @@ in
     overlays = [
 
       (final: prev: {
+        # npm-published v2 binary; see `opencodeNpm` above.
+        opencode = final.stdenv.mkDerivation {
+          pname = "opencode";
+          version = opencodeNpm.version;
+          src = builtins.fetchurl {
+            url = "https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-${opencodeNpm.version}.tgz";
+          };
+          dontBuild = true;
+          # Bun single-file executable: stripping breaks its embedded metadata
+          # (the binary then reports Bun's version instead of OpenCode's).
+          dontStrip = true;
+          nativeBuildInputs = [ final.makeWrapper ];
+          installPhase = ''
+            runHook preInstall
+            install -Dm755 bin/opencode $out/bin/opencode
+            # OpenTUI dlopens libwayland-client.so.0 for clipboard image paste.
+            wrapProgram $out/bin/opencode \
+              --prefix LD_LIBRARY_PATH : ${final.lib.makeLibraryPath [ final.wayland ]}
+            runHook postInstall
+          '';
+          meta = {
+            description = "OpenCode AI coding agent CLI (v2, npm channel)";
+            homepage = "https://opencode.ai";
+            license = lib.licenses.mit;
+            mainProgram = "opencode";
+            platforms = [ "x86_64-linux" ];
+          };
+        };
         vimPlugins = prev.vimPlugins // {
           own-lualine-nvim = prev.vimUtils.buildVimPlugin {
             name = "lualine";
@@ -68,7 +102,6 @@ in
 
     sessionPath = [
       "$HOME/.local/bin"
-      "$HOME/.opencode/bin"
       "$HOME/Android/Sdk/emulator"
       "$HOME/Android/Sdk/platform-tools"
       "$HOME/Android/Sdk/cmdline-tools/latest/bin"

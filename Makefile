@@ -19,13 +19,16 @@ update:
 	sudo nixos-rebuild switch --upgrade --flake .#nixos --impure
 
 home: .i-home
-	home-manager switch --flake .#cavelasco@nixos 
+	home-manager switch --flake .#cavelasco@nixos --impure
+
+home-dry: .i-home
+	home-manager switch --flake .#cavelasco@nixos --impure --dry-run
 
 build:
 	make flake
 
 backup-configs:
-	home-manager switch -b backup --flake .#cavelasco@nixos
+	home-manager switch -b backup --flake .#cavelasco@nixos --impure
 
 clean:
 	nix-collect-garbage

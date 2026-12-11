@@ -4,7 +4,6 @@
     dunst                                                                            
     wl-clipboard
     libnotify                                                                        
-    networkmanagerapplet                                                             
     rofi
     hyprsunset
     swww

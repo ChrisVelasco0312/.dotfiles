@@ -73,7 +73,8 @@
     "format-disconnected": "󰤭",
     "tooltip-format": "{ifname} via {gwaddr}",
     "tooltip-format-wifi": "{essid} ({signalStrength}%)",
-    "on-click": "nm-connection-editor"
+    "on-click": "/home/cavelasco/.dotfiles/dots/hypr/netmanager.sh",
+    "on-click-right": "nm-connection-editor"
   },
 
   "hyprland/language": {
