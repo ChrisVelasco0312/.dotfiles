@@ -108,6 +108,14 @@ in
       "$HOME/Android/Sdk/cmdline-tools/latest/bin"
     ];
 
+    # Seed the persisted UI scale used by ~/.config/hypr/rofi-scale.sh.
+    activation.initUiScale = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      run mkdir -p "$HOME/.config/hypr"
+      if [ ! -s "$HOME/.config/hypr/ui-scale.conf" ]; then
+        run bash -c 'printf "%s\n" "\$uiScale = 1" > "$HOME/.config/hypr/ui-scale.conf"'
+      fi
+    '';
+
     shellAliases = {
       l = "eza";
       ls = "eza";
@@ -400,6 +408,7 @@ in
   xdg.configFile."hypr/background.jpg".source = ../dots/hypr/background.jpg;
   xdg.configFile."hypr/scripts/monitor-setup.sh".source = ../dots/hypr/scripts/monitor-setup.sh;
   xdg.configFile."hypr/scripts/battery-alert.sh".source = ../dots/hypr/scripts/battery-alert.sh;
+  xdg.configFile."hypr/rofi-scale.sh".source = ../dots/hypr/rofi-scale.sh;
   xdg.configFile."nvim/ftplugin/java.lua".source = ./programs/neovim/nvim-lua/ftplugin/java.lua;
   xdg.configFile."dunst/dunstrc".source = ../dots/dunst/dunstrc;
 
