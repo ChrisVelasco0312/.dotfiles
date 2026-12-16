@@ -15,8 +15,7 @@ chosen=$(echo -e "$options" | rofi -dmenu -i -p "Power Menu" \
 
 case $chosen in
     "󰌾 Lock")
-        # Adjust lock command based on your lock screen setup
-        swaylock -f -c 000000 || hyprctl dispatch dpms off
+        hyprlock
         ;;
     "󰍃 Logout")
         hyprctl dispatch exit

@@ -8,6 +8,7 @@ let
   };
   githubKeyPath = "${config.home.homeDirectory}/.ssh/id_ed25519_personal";
   workKeyPath = "${config.home.homeDirectory}/.ssh/id_ed25519_work";
+  serverKeyPath = "${config.home.homeDirectory}/.ssh/id_ed25519_server";
 
   # `make home` re-checks the registry, so the package always tracks latest
   # (nix caches the fetch for `tarball-ttl`, 1h by default).
@@ -150,6 +151,9 @@ in
     libreoffice
     brave
     opencode
+    moonlight-qt
+    hypridle
+    hyprlock
     # LANGUAGES
     devbox
     racket
@@ -299,6 +303,12 @@ in
       identityFile = workKeyPath;
       identitiesOnly = true;
     };
+    "homeserver" = {
+      hostname = "192.168.1.9";
+      user = "cavelasco";
+      identityFile = serverKeyPath;
+      identitiesOnly = true;
+    };
   };
   programs.ssh.addKeysToAgent = "yes";
   systemd.user.services = {
@@ -385,6 +395,8 @@ in
   xdg.configFile."hypr/hyprland.conf".force = true;
   xdg.configFile."hypr/hyprland.conf".source = ../dots/hypr/hyprland.conf;
   xdg.configFile."hypr/start.sh".source = ../dots/hypr/start.sh;
+  xdg.configFile."hypr/hypridle.conf".source = ../dots/hypr/hypridle.conf;
+  xdg.configFile."hypr/hyprlock.conf".source = ../dots/hypr/hyprlock.conf;
   xdg.configFile."hypr/background.jpg".source = ../dots/hypr/background.jpg;
   xdg.configFile."hypr/scripts/monitor-setup.sh".source = ../dots/hypr/scripts/monitor-setup.sh;
   xdg.configFile."hypr/scripts/battery-alert.sh".source = ../dots/hypr/scripts/battery-alert.sh;

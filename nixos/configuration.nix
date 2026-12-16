@@ -82,6 +82,16 @@
   # hardware.pulseaudio.enable = false; # Disabled in favor of PipeWire
   services.pulseaudio.enable = false;
 
+  # Allow hyprlock to authenticate against PAM.
+  security.pam.services.hyprlock = {};
+
+  # Let Hyprland handle the lid switch (lock + screen off) instead of suspending.
+  services.logind.settings.Login = {
+    HandleLidSwitch = "ignore";
+    HandleLidSwitchExternalPower = "ignore";
+    HandleLidSwitchDocked = "ignore";
+  };
+
   security.sudo = {
     enable = true;
     extraRules = [{

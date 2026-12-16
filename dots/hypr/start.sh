@@ -2,6 +2,7 @@
 
 waybar &
 dunst &
+hypridle &
 awww-daemon &
 ~/.dotfiles/dots/hypr/scripts/battery-alert.sh &
 
