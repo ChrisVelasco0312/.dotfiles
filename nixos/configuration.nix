@@ -3,8 +3,6 @@
 # and in the NixOS manual (accessible by running ‘nixos-help’).
 { config, pkgs, lib, ... }:
 let
-  useCursorAppImage = true;
-  cursorPackage = if useCursorAppImage then null else pkgs.code-cursor;
   greetdSessions = pkgs.linkFarm "greetd-sessions" [
     {
       name = "hyprland-uwsm.desktop";
@@ -319,7 +317,7 @@ in
   users.users.cavelasco = {
     isNormalUser = true;
     description = "cavelasco";
-    extraGroups = [ "networkmanager" "wheel" "git" "render" "video" "input" "plugdev" "audio" "adbusers" ];
+    extraGroups = [ "networkmanager" "wheel" "git" "render" "video" "input" "uinput" "plugdev" "audio" "adbusers" ];
     shell = pkgs.zsh;
   };
 
@@ -401,6 +399,24 @@ in
 
   # Tailscale VPN - accessible at: https://login.tailscale.com/admin/machines
   services.tailscale.enable = true;
+
+  # Sunshine game stream host (Moonlight clients) - LAN/Tailscale only
+  services.sunshine = {
+    enable = true;
+    autoStart = true;
+    openFirewall = false; # ports are restricted by source in extraInputRules below
+    capSysAdmin = false;  # set true (with capture = "kms") if wlr capture fails
+    package = pkgs.sunshine.override {
+      cudaSupport = true;
+      cudaPackages = pkgs.cudaPackages_12_8; # CUDA 13 drops Pascal (GTX 1060 sm_61)
+    };
+    settings = {
+      sunshine_name = "nixos";
+      upnp = "off";
+      origin_web_ui_allowed = "lan";
+      address_family = "ipv4";
+    };
+  };
   # Samba for Windows file sharing
   # To enable: uncomment below and run: sudo nixos-rebuild switch
   services.samba = {
@@ -449,6 +465,15 @@ in
   networking.firewall = {
     enable = true;
     trustedInterfaces = [ "tailscale0" ];
+    # Sunshine/Moonlight ports, reachable only from LAN and Tailscale.
+    # This box uses the iptables firewall, so extraInputRules is ignored;
+    # extraCommands appends these rules to the nixos-fw chain directly.
+    extraCommands = ''
+      iptables -A nixos-fw -s 192.168.1.0/24 -p tcp -m multiport --dports 47984:47990,48010 -j nixos-fw-accept
+      iptables -A nixos-fw -s 100.64.0.0/10 -p tcp -m multiport --dports 47984:47990,48010 -j nixos-fw-accept
+      iptables -A nixos-fw -s 192.168.1.0/24 -p udp -m multiport --dports 47998:48002,48010 -j nixos-fw-accept
+      iptables -A nixos-fw -s 100.64.0.0/10 -p udp -m multiport --dports 47998:48002,48010 -j nixos-fw-accept
+    '';
   };
   networking.firewall.allowedUDPPorts = [
     64738 # Mumble Murmur server port
@@ -464,12 +489,6 @@ in
   # Enable flatpak support
   services.flatpak.enable = true;
   # xdg.portal.enable is set in hyprland.nix
-
-  services.flatpak.packages = [
-    # Zotero: nixpkgs' package hardcodes an end-of-life Firefox ESR build that
-    # nixpkgs now refuses to evaluate, so Zotero is managed via flatpak instead.
-    "app/org.zotero.Zotero/x86_64/stable"
-  ];
 
   # Gaming optimizations
   programs.gamemode.enable = true; # GameMode for performance optimization

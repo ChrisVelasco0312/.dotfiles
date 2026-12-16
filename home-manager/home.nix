@@ -237,11 +237,13 @@ in
     uv
 
     # === JAVA & JVM ===
+    netbeans
     jdk21
     maven
     jdt-language-server
     lombok
     tmc-cli
+    mysql_jdbc
 
     # === FLUTTER & ANDROID ===
     flutter
